@@ -58,9 +58,10 @@ async function startBot() {
       logger: pino({ level: "silent" }),
       browser: ["NexosBot", "Opera GX", "120.0.5543.204"],
       generateHighQualityLinkPreview: true,
-      markOnlineOnConnect: config.bot?.online || true,
-      syncFullHistory: config.bot?.history || false,
-      shouldSyncHistoryMessage: config.bot?.history || false,
+      markOnlineOnConnect: config.bot?.online ?? true,
+      // Baileys defaults shouldSyncHistoryMessage to () => true if omitted, which buffers messages.upsert at startup.
+      syncFullHistory: Boolean(config.bot?.history),
+      shouldSyncHistoryMessage: () => Boolean(config.bot?.history),
     });
 
   // Save login credentials on update

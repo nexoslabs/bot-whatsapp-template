@@ -14,11 +14,13 @@ try {
 }
 
 function createLogger(baseLogger) {
+  // Pass Error instances under pino's "err" key so message and stack are serialized.
+  const wrapMeta = (meta) => (meta instanceof Error ? { err: meta } : { meta });
   return {
-    info: (message, meta) => baseLogger.info({ meta }, message),
-    warn: (message, meta) => baseLogger.warn({ meta }, message),
-    error: (message, meta) => baseLogger.error({ meta }, message),
-    debug: (message, meta) => baseLogger.debug({ meta }, message),
+    info: (message, meta) => baseLogger.info(wrapMeta(meta), message),
+    warn: (message, meta) => baseLogger.warn(wrapMeta(meta), message),
+    error: (message, meta) => baseLogger.error(wrapMeta(meta), message),
+    debug: (message, meta) => baseLogger.debug(wrapMeta(meta), message),
   };
 }
 

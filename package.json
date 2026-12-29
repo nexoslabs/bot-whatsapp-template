@@ -8,7 +8,13 @@
     "dev": "nodemon index.js",
     "test": "node --test"
   },
-  "keywords": ["whatsapp", "bot", "baileys", "automation", "nodejs"],
+  "keywords": [
+    "whatsapp",
+    "bot",
+    "baileys",
+    "automation",
+    "nodejs"
+  ],
   "author": "nexoscreator",
   "license": "MIT",
   "engines": {
@@ -17,12 +23,13 @@
   "dependencies": {
     "@hapi/boom": "^10.0.1",
     "@whiskeysockets/baileys": "^6.7.18",
+    "js-yaml": "^5.6.2",
     "pino": "^9.7.0",
     "qrcode": "^1.5.4",
-    "sharp": "^0.32.6"
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
-    "pino-pretty": "^13.1.1",
-    "nodemon": "^3.0.1"
+    "nodemon": "^3.0.1",
+    "pino-pretty": "^13.1.1"
   }
 }

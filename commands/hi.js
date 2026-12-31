@@ -6,6 +6,7 @@
 module.exports = {
   name: "hi",
   description: "Say hello.",
+  usage: "hi",
   /**
    * Sends a hello message to the user.
    * @param {object} sock - WhatsApp socket instance

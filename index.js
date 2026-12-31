@@ -1,88 +1,247 @@
 /**
  * WhatsApp Bot Entry Point
- * Loads config, commands, events, and starts the bot.
+ * Loads config, commands, events, manages the socket lifecycle, and starts the bot.
  */
 const {
-  default: makeWASocket,
   useMultiFileAuthState,
   fetchLatestBaileysVersion,
 } = require("@whiskeysockets/baileys");
 const fs = require("fs");
 const path = require("path");
 const pino = require("pino");
-const { createLogger, withRetry, ...config } = require("./utils");
 
-// Logging via pino
-const baseLogger = pino({
-  level: config.logging?.level || "info",
-  transport: config.logging?.logToFile ? { target: "pino-pretty" } : undefined,
-});
-const logger = createLogger(baseLogger);
+const {
+  loadConfig,
+  createLogger,
+  withRetry,
+  computeReconnectDelay,
+  installUnhandledRejectionGuard,
+  installLibsignalLogFilter,
+} = require("./utils");
+const { createStore } = require("./store");
+const { createSocket, sanitizeIncompleteAuth, isAuthenticated } = require("./socket");
 
-/**
- * Loads all command modules from the commands directory.
- * @returns {Map}
- */
-const commands = new Map();
-fs.readdirSync("./commands").forEach((file) => {
-  const cmd = require(`./commands/${file}`);
-  commands.set(cmd.name, cmd);
-});
+const config = loadConfig();
 
-/**
- * Loads all event handler modules from the events directory.
- * @returns {Array}
- */
-const eventFiles = fs.readdirSync("./events").filter((f) => f.endsWith(".js"));
-const eventHandlers = [];
-for (const file of eventFiles) {
-  const eventModule = require(`./events/${file}`);
-  if (eventModule.eventName && typeof eventModule.handler === "function") {
-    eventHandlers.push(eventModule);
-  }
-}
-
-/**
- * Starts the WhatsApp bot and registers event handlers.
- */
-async function startBot() {
+function createBaseLogger(cfg) {
+  const level = cfg.logging?.level || "info";
+  if (process.env.NODE_ENV === "test") return pino({ level: "silent" });
   try {
-    const { state, saveCreds } = await withRetry(() => useMultiFileAuthState("auth_info"), { retries: 3, delayMs: 1000 });
-    const { version, isLatest } = await withRetry(() => fetchLatestBaileysVersion(), { retries: 3, delayMs: 1000 });
-    logger.info("Starting WhatsApp bot", { version: version.join("."), isLatest });
-
-    const sock = makeWASocket({
-      version,
-      auth: state,
-      printQRInTerminal: false,
-      logger: pino({ level: "silent" }),
-      browser: ["NexosBot", "Opera GX", "120.0.5543.204"],
-      generateHighQualityLinkPreview: true,
-      markOnlineOnConnect: config.bot?.online ?? true,
-      // Baileys defaults shouldSyncHistoryMessage to () => true if omitted, which buffers messages.upsert at startup.
-      syncFullHistory: Boolean(config.bot?.history),
-      shouldSyncHistoryMessage: () => Boolean(config.bot?.history),
-    });
-
-  // Save login credentials on update
-    sock.ev.on("creds.update", saveCreds);
-
-  // Register all event handlers
-    for (const { eventName, handler } of eventHandlers) {
-    // Pass only the dependencies that the handler expects
-      if (eventName === "connection.update") {
-        sock.ev.on(eventName, handler(sock, logger, saveCreds, startBot));
-      } else if (eventName === "messages.upsert") {
-        sock.ev.on(eventName, handler(sock, logger, commands));
-      } else {
-      // For future extensibility, just pass sock and logger
-        sock.ev.on(eventName, handler(sock, logger));
-      }
-    }
-  } catch (error) {
-    logger.error("Failed to start bot", { error: error.message, stack: error.stack });
-    setTimeout(startBot, 5000);
+    // Only the message is emitted here; createLogger supplies the timestamp,
+    // colored level badge and compact metadata, so no JSON `meta` blocks appear.
+    return pino(
+      { level, base: null },
+      pino.transport({
+        target: require.resolve("pino-pretty"),
+        options: {
+          colorize: false,
+          hideObject: true,
+          ignore: "pid,hostname,time,level",
+        },
+      }),
+    );
+  } catch {
+    return pino({ level });
   }
 }
 
-startBot();
+const logger = createLogger(createBaseLogger(config), {
+  minLevel: config.logging?.level || "info",
+  colorize: config.logging?.colorize,
+  logFile:
+    process.env.NODE_ENV !== "test" && config.logging?.logToFile
+      ? path.join(__dirname, "logs", "bot.log")
+      : undefined,
+});
+const store = createStore({ cacheSize: config.bot?.socket?.cacheSize });
+
+/** Loads all command modules from the commands directory. */
+function loadCommands() {
+  const commands = new Map();
+  for (const file of fs.readdirSync(path.join(__dirname, "commands")).filter((f) => f.endsWith(".js"))) {
+    const cmd = require(`./commands/${file}`);
+    if (cmd.name && typeof cmd.execute === "function") {
+      commands.set(cmd.name, cmd);
+      for (const alias of cmd.aliases || []) commands.set(alias, cmd);
+    }
+  }
+  return commands;
+}
+
+/** Loads all event handler modules from the events directory. */
+function loadEventHandlers() {
+  const handlers = [];
+  for (const file of fs.readdirSync(path.join(__dirname, "events")).filter((f) => f.endsWith(".js"))) {
+    const eventModule = require(`./events/${file}`);
+    if (eventModule.eventName && typeof eventModule.handler === "function") {
+      handlers.push(eventModule);
+    }
+  }
+  return handlers;
+}
+
+const commands = loadCommands();
+const eventHandlers = loadEventHandlers();
+
+let sock = null;
+let generation = 0;
+let startPromise = null;
+let stopped = false;
+let reconnectAttempts = 0;
+let badSessionStreak = 0;
+let welcomeSent = false;
+let freshLoginThisRun = false;
+
+function scheduleReconnect(myGeneration) {
+  if (stopped || myGeneration !== generation) return;
+  const reconnectCfg = config.bot?.reconnect || {};
+  const maxAttempts = reconnectCfg.maxAttempts ?? 10;
+  reconnectAttempts += 1;
+
+  if (maxAttempts > 0 && reconnectAttempts > maxAttempts) {
+    logger.error("Max reconnect attempts reached. Stopping bot.", { attempts: reconnectAttempts });
+    shutdown("MaxReconnectAttempts");
+    return;
+  }
+
+  const delayMs = computeReconnectDelay(reconnectAttempts, reconnectCfg);
+  logger.warn("Scheduling reconnect", { attempt: reconnectAttempts, delayMs });
+  const timer = setTimeout(() => {
+    if (!stopped && myGeneration === generation) startBot({ isReconnect: true });
+  }, delayMs);
+  timer.unref?.();
+}
+
+async function startBot(options = {}) {
+  if (stopped) return;
+  if (startPromise) return startPromise;
+
+  startPromise = (async () => {
+    const myGeneration = ++generation;
+    const isCurrent = () => !stopped && myGeneration === generation;
+    const authDir = path.resolve(__dirname, config.bot?.auth?.dir || "auth_info");
+    const authMode = (config.bot?.auth?.mode || "qr").toLowerCase();
+
+    try {
+      freshLoginThisRun = false;
+      // Close any previous socket before starting a new one; keep creds.update
+      // listeners attached until end() settles so no pending creds write is lost.
+      if (sock) {
+        const previous = sock;
+        sock = null;
+        try {
+          await previous.end();
+        } catch (err) {
+          logger.debug("Failed to close previous socket cleanly", { error: err.message });
+        } finally {
+          previous.ev.removeAllListeners();
+        }
+      }
+
+      const { state, saveCreds } = await withRetry(() => useMultiFileAuthState(authDir), {
+        retries: 3,
+        delayMs: 1000,
+      });
+      if (await sanitizeIncompleteAuth(state, saveCreds)) {
+        logger.warn("Cleared unfinished pairing credentials; starting fresh login");
+      }
+      if (!isAuthenticated(state)) freshLoginThisRun = true;
+      const { version } = await withRetry(() => fetchLatestBaileysVersion(), {
+        retries: 3,
+        delayMs: 1000,
+      });
+      logger.info("Starting WhatsApp bot", {
+        version: version.join("."),
+        authMode,
+        prefix: config.bot?.prefix || "!",
+        attempts: reconnectAttempts,
+      });
+
+      const current = createSocket({ state, saveCreds, store, config, logger, version });
+      sock = current;
+
+      const context = {
+        config,
+        store,
+        logger,
+        commands,
+        authDir,
+        isReconnect: !!options.isReconnect,
+        getReconnectAttempts: () => reconnectAttempts,
+        setReconnectAttempts: (n) => { reconnectAttempts = n; },
+        resetReconnectAttempts: () => { reconnectAttempts = 0; },
+        getBadSessionStreak: () => badSessionStreak,
+        setBadSessionStreak: (n) => { badSessionStreak = n; },
+        consumeWelcome: () => {
+          if (welcomeSent) return false;
+          welcomeSent = true;
+          return true;
+        },
+        restoreWelcome: () => { welcomeSent = false; },
+        isFreshLogin: freshLoginThisRun,
+        requestRestart: () => {
+          if (isCurrent()) startBot({ isReconnect: true });
+        },
+        scheduleReconnect: () => scheduleReconnect(myGeneration),
+        stop: () => { stopped = true; },
+        exit: (reason) => shutdown(reason || "LifecycleEnded"),
+        isCurrent,
+      };
+
+      for (const { eventName, handler } of eventHandlers) {
+        if (eventName === "connection.update") {
+          current.ev.on(eventName, handler(current, logger, saveCreds, context.requestRestart, context));
+        } else if (eventName === "messages.upsert") {
+          current.ev.on(eventName, handler(current, logger, commands, context));
+        } else {
+          current.ev.on(eventName, handler(current, logger, context));
+        }
+      }
+    } catch (error) {
+      logger.error("Failed to start bot", { error: error.message, stack: error.stack });
+      scheduleReconnect(myGeneration);
+    }
+  })().finally(() => {
+    startPromise = null;
+  });
+
+  return startPromise;
+}
+
+async function shutdown(signal = "SIGTERM") {
+  if (stopped) return;
+  stopped = true;
+  logger.info("Shutting down WhatsApp bot", { signal });
+  const current = sock;
+  sock = null;
+  if (current) {
+    current.ev.removeAllListeners();
+    try {
+      await current.end();
+    } catch (err) {
+      logger.debug("Socket close error during shutdown", { error: err.message });
+    }
+  }
+  if (require.main === module) {
+    setTimeout(() => process.exit(0), 100).unref?.();
+  }
+}
+
+if (require.main === module) {
+  installUnhandledRejectionGuard(logger);
+  installLibsignalLogFilter(logger);
+  process.on("SIGINT", () => shutdown("SIGINT"));
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  startBot();
+}
+
+module.exports = {
+  startBot,
+  shutdown,
+  loadCommands,
+  loadEventHandlers,
+  commands,
+  eventHandlers,
+  store,
+  logger,
+};

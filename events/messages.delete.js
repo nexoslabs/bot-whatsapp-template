@@ -1,5 +1,5 @@
 // Event Handler: messages.delete
-// Description: This event is triggered when a message is deleted.
+// Description: Triggered when messages are deleted.
 
 module.exports = {
   eventName: "messages.delete",
@@ -9,8 +9,14 @@ module.exports = {
    * @param {object} logger - Logger for logging info and errors.
    * @returns {Function}
    */
-  handler: (sock, logger) => async (eventData) => {
-    logger.info(`[${'messages.delete'}] Event triggered:`, eventData);
-    // TODO: Implement your logic here.
-  }
+  handler: (sock, logger, context = {}) => async (eventData) => {
+    if (Array.isArray(eventData?.keys)) {
+      for (const key of eventData.keys) {
+        context.store?.messages?.deleteMessage?.(key);
+      }
+      logger.info("Messages deleted", { count: eventData.keys.length });
+    } else if (eventData?.all) {
+      logger.info("All messages deleted in chat", { chat: eventData.jid });
+    }
+  },
 };

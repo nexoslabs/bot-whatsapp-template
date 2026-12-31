@@ -1,5 +1,5 @@
 // Event Handler: blocklist.update
-// Description: This event is triggered when a user is updated in the blocklist.
+// Description: Triggered when users are added or removed from the blocklist.
 
 module.exports = {
   eventName: "blocklist.update",
@@ -9,8 +9,7 @@ module.exports = {
    * @param {object} logger - Logger for logging info and errors.
    * @returns {Function}
    */
-  handler: (sock, logger) => async (eventData) => {
-    logger.info(`[${'blocklist.update'}] Event triggered:`, eventData);
-    // TODO: Implement your logic here.
-  }
+  handler: (sock, logger) => async ({ blocklist = [], type } = {}) => {
+    logger.info("Blocklist updated", { type, count: blocklist.length, users: blocklist });
+  },
 };

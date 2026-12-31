@@ -1,5 +1,5 @@
 // Event Handler: blocklist.set
-// Description: This event is triggered when a user is added from the blocklist.
+// Description: Triggered when the full blocklist is replaced.
 
 module.exports = {
   eventName: "blocklist.set",
@@ -9,8 +9,7 @@ module.exports = {
    * @param {object} logger - Logger for logging info and errors.
    * @returns {Function}
    */
-  handler: (sock, logger) => async (eventData) => {
-    logger.info(`[${'blocklist.set'}] Event triggered:`, eventData);
-    // TODO: Implement your logic here.
-  }
+  handler: (sock, logger) => async ({ blocklist = [] } = {}) => {
+    logger.info("Blocklist set", { count: blocklist.length });
+  },
 };

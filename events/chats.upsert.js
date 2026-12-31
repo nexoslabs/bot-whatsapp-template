@@ -1,5 +1,5 @@
 // Event Handler: chats.upsert
-// Description: This event is triggered whenever a new chat is opened with you.
+// Description: Triggered when chats are added/upserted.
 
 module.exports = {
   eventName: "chats.upsert",
@@ -9,8 +9,7 @@ module.exports = {
    * @param {object} logger - Logger for logging info and errors.
    * @returns {Function}
    */
-  handler: (sock, logger) => async (eventData) => {
-    logger.info(`[${'chats.upsert'}] Event triggered:`, eventData);
-    // TODO: Implement your logic here.
-  }
+  handler: (sock, logger) => async (chats = []) => {
+    logger.debug("Chats upserted", { count: Array.isArray(chats) ? chats.length : 0 });
+  },
 };

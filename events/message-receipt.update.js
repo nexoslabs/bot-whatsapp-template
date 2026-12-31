@@ -1,5 +1,5 @@
 // Event Handler: message-receipt.update
-// Description: This event is triggered when the receipt of a message is updated (e.g., read, delivered).
+// Description: Logs delivery/read receipts for sent messages.
 
 module.exports = {
   eventName: "message-receipt.update",
@@ -9,8 +9,13 @@ module.exports = {
    * @param {object} logger - Logger for logging info and errors.
    * @returns {Function}
    */
-  handler: (sock, logger) => async (eventData) => {
-    logger.info(`[${'message-receipt.update'}] Event triggered:`, eventData);
-    // TODO: Implement your logic here.
-  }
+  handler: (sock, logger) => async (receipts = []) => {
+    for (const { key, userReceipt } of receipts) {
+      logger.debug("Message receipt", {
+        messageId: key?.id,
+        from: key?.remoteJid,
+        receipts: (userReceipt || []).map((r) => ({ user: r.user, read: !!r.readTimestamp })),
+      });
+    }
+  },
 };

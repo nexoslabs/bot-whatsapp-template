@@ -1,5 +1,5 @@
 // Event Handler: messages.reaction
-// Description: This event is triggered when a reaction is added or removed from a message.
+// Description: Logs reaction additions and removals on messages.
 
 module.exports = {
   eventName: "messages.reaction",
@@ -9,8 +9,13 @@ module.exports = {
    * @param {object} logger - Logger for logging info and errors.
    * @returns {Function}
    */
-  handler: (sock, logger) => async (eventData) => {
-    logger.info(`[${'messages.reaction'}] Event triggered:`, eventData);
-    // TODO: Implement your logic here.
-  }
+  handler: (sock, logger) => async (reactions = []) => {
+    for (const { key, reaction } of reactions) {
+      logger.info("Message reaction", {
+        from: key?.participant || key?.remoteJid,
+        messageId: key?.id,
+        emoji: reaction?.text || "(removed)",
+      });
+    }
+  },
 };

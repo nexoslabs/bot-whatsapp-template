@@ -1,5 +1,5 @@
 // Event Handler: group-participants.update
-// Description: This event is triggered when the participants of a group change or their ranks change.
+// Description: Triggered when group participants are added, removed or promoted.
 
 module.exports = {
   eventName: "group-participants.update",
@@ -9,8 +9,7 @@ module.exports = {
    * @param {object} logger - Logger for logging info and errors.
    * @returns {Function}
    */
-  handler: (sock, logger) => async (eventData) => {
-    logger.info(`[${'group-participants.update'}] Event triggered:`, eventData);
-    // TODO: Implement your logic here.
-  }
+  handler: (sock, logger) => async ({ id, author, participants = [], action } = {}) => {
+    logger.info("Group participants updated", { group: id, author, action, count: participants.length });
+  },
 };

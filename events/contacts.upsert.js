@@ -1,5 +1,5 @@
 // Event Handler: contacts.upsert
-// Description: This event is triggered whenever a contact is added or updated.
+// Description: Triggered when contacts are added/upserted.
 
 module.exports = {
   eventName: "contacts.upsert",
@@ -9,8 +9,7 @@ module.exports = {
    * @param {object} logger - Logger for logging info and errors.
    * @returns {Function}
    */
-  handler: (sock, logger) => async (eventData) => {
-    logger.info(`[${'contacts.upsert'}] Event triggered:`, eventData);
-    // TODO: Implement your logic here.
-  }
+  handler: (sock, logger) => async (contacts = []) => {
+    logger.debug("Contacts upserted", { count: Array.isArray(contacts) ? contacts.length : 0 });
+  },
 };

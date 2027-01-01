@@ -1,5 +1,5 @@
 // Event Handler: chats.update
-// Description: This event is triggered when a chat is updated.
+// Description: Triggered when chat metadata (unread count, mute, etc.) changes.
 
 module.exports = {
   eventName: "chats.update",
@@ -9,8 +9,7 @@ module.exports = {
    * @param {object} logger - Logger for logging info and errors.
    * @returns {Function}
    */
-  handler: (sock, logger) => async (eventData) => {
-    logger.info(`[${'chats.update'}] Event triggered:`, eventData);
-    // TODO: Implement your logic here.
-  }
+  handler: (sock, logger) => async (updates = []) => {
+    logger.debug("Chats updated", { count: Array.isArray(updates) ? updates.length : 0 });
+  },
 };

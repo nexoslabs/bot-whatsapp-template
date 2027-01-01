@@ -1,5 +1,5 @@
 // Event Handler: contacts.update
-// Description: This event is triggered when a contact's details are updated.
+// Description: Triggered when contact details change.
 
 module.exports = {
   eventName: "contacts.update",
@@ -9,8 +9,7 @@ module.exports = {
    * @param {object} logger - Logger for logging info and errors.
    * @returns {Function}
    */
-  handler: (sock, logger) => async (eventData) => {
-    logger.info(`[${'contacts.update'}] Event triggered:`, eventData);
-    // TODO: Implement your logic here.
-  }
+  handler: (sock, logger) => async (contacts = []) => {
+    logger.debug("Contacts updated", { count: Array.isArray(contacts) ? contacts.length : 0 });
+  },
 };

@@ -6,6 +6,7 @@
 module.exports = {
   name: "time",
   description: "Get the current server time.",
+  usage: "time",
   /**
    * Sends the current server time to the user.
    * @param {object} sock - WhatsApp socket instance

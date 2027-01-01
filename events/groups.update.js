@@ -1,5 +1,5 @@
 // Event Handler: groups.update
-// Description: This event is triggered when the metadata of a group is updated.
+// Description: Triggered when group metadata changes.
 
 module.exports = {
   eventName: "groups.update",
@@ -9,8 +9,7 @@ module.exports = {
    * @param {object} logger - Logger for logging info and errors.
    * @returns {Function}
    */
-  handler: (sock, logger) => async (eventData) => {
-    logger.info(`[${'groups.update'}] Event triggered:`, eventData);
-    // TODO: Implement your logic here.
-  }
+  handler: (sock, logger) => async (updates = []) => {
+    logger.debug("Groups updated", { count: Array.isArray(updates) ? updates.length : 0 });
+  },
 };

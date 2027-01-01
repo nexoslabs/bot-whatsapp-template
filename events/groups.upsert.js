@@ -1,5 +1,5 @@
 // Event Handler: groups.upsert
-// Description: This event is triggered when a group is created or updated.
+// Description: Triggered when groups are added/upserted.
 
 module.exports = {
   eventName: "groups.upsert",
@@ -9,8 +9,7 @@ module.exports = {
    * @param {object} logger - Logger for logging info and errors.
    * @returns {Function}
    */
-  handler: (sock, logger) => async (eventData) => {
-    logger.info(`[${'groups.upsert'}] Event triggered:`, eventData);
-    // TODO: Implement your logic here.
-  }
+  handler: (sock, logger) => async (groups = []) => {
+    logger.debug("Groups upserted", { count: Array.isArray(groups) ? groups.length : 0 });
+  },
 };
